@@ -1,9 +1,12 @@
 const express = require('express');
 const bcrypt = require('bcryptjs');
 const { z } = require('zod');
+const QRCode = require('qrcode');
 
 const { signToken, authRequired } = require('../auth');
 const { isoDate, makeInvoiceNo, makeReceiptNo } = require('../utils');
+const { writePdf, money, drawKeyValue } = require('../printing/pdf');
+const { sendCsv, sendXlsx, sendSimplePdf } = require('../reports/export');
 
 function createApiRouter({ db }) {
   const r = express.Router();
@@ -324,6 +327,221 @@ function createApiRouter({ db }) {
     if (!inv) return res.status(404).json({ error: 'not_found' });
     const lines = db.prepare('SELECT * FROM invoice_lines WHERE invoice_id = ? ORDER BY id ASC').all(id);
     res.json({ invoice: inv, lines });
+  });
+
+  // Invoice PDF (simple)
+  r.get('/invoices/:id/pdf', authRequired, (req, res) => {
+    const id = Number(req.params.id);
+    const inv = db
+      .prepare(
+        `SELECT i.*, c.full_name, c.address,
+                wa.meter_no AS water_meter_no,
+                wsa.monthly_fee AS waste_monthly_fee
+         FROM invoices i
+         JOIN customers c ON c.id = i.customer_id
+         LEFT JOIN water_accounts wa ON wa.customer_id = c.id
+         LEFT JOIN waste_accounts wsa ON wsa.customer_id = c.id
+         WHERE i.id = ?`
+      )
+      .get(id);
+    if (!inv) return res.status(404).json({ error: 'not_found' });
+    const lines = db.prepare('SELECT * FROM invoice_lines WHERE invoice_id = ? ORDER BY id ASC').all(id);
+
+    // template settings (optional)
+    const templateKey = inv.invoice_type === 'arrears' ? 'invoice_template_arrears' : 'invoice_template_monthly';
+    const tmplRow = db.prepare('SELECT value_json FROM settings WHERE key = ?').get(templateKey);
+    const tmpl = tmplRow ? JSON.parse(tmplRow.value_json) : {};
+
+    return writePdf(res, `${inv.invoice_no}.pdf`, (doc) => {
+      doc.fontSize(16).text(tmpl.title || 'ใบแจ้งหนี้ค่าน้ำ/ค่าขยะ', { align: 'center' });
+      doc.moveDown(0.5);
+      doc.fontSize(10).fillColor('#555').text(tmpl.subtitle || '', { align: 'center' });
+      doc.moveDown(1);
+
+      drawKeyValue(doc, 36, doc.y, 'เลขที่ใบแจ้งหนี้: ', inv.invoice_no);
+      doc.moveDown(0.3);
+      drawKeyValue(doc, 36, doc.y, 'ประเภท: ', inv.invoice_type === 'arrears' ? 'ลูกหนี้ค้างชำระ' : 'ประจำเดือน');
+      doc.moveDown(0.3);
+      drawKeyValue(doc, 36, doc.y, 'งวด: ', `${inv.period_start} - ${inv.period_end}`);
+      doc.moveDown(0.3);
+      drawKeyValue(doc, 36, doc.y, 'ครบกำหนด: ', inv.due_date);
+      doc.moveDown(0.8);
+
+      doc.fontSize(11).fillColor('#111').text('ผู้ใช้น้ำ/ขยะ');
+      doc.fontSize(10).fillColor('#333').text(`${inv.full_name}`);
+      doc.text(`${inv.address}`);
+      if (inv.water_meter_no) doc.text(`เลขมิเตอร์: ${inv.water_meter_no}`);
+      doc.moveDown(0.8);
+
+      doc.fontSize(11).fillColor('#111').text('รายการ');
+      doc.moveDown(0.3);
+      doc.fontSize(10).fillColor('#333');
+      for (const ln of lines) {
+        doc.text(
+          `- [${ln.service}] ${ln.description}  x${ln.quantity}  @${money(ln.unit_price)}  = ${money(ln.amount)}`
+        );
+      }
+      doc.moveDown(0.8);
+
+      doc.fontSize(10).fillColor('#111');
+      doc.text(`รวมก่อนภาษี: ${money(inv.subtotal)}`, { align: 'right' });
+      doc.text(`ส่วนลด: ${money(inv.discount)}`, { align: 'right' });
+      doc.text(`VAT ${inv.vat_rate}%: ${money(inv.vat_amount)}`, { align: 'right' });
+      doc.fontSize(12).text(`รวมสุทธิ: ${money(inv.total)}`, { align: 'right' });
+      doc.moveDown(1.2);
+
+      doc.fontSize(10).fillColor('#333');
+      doc.text(tmpl.footerNote || 'กรุณาชำระเงินภายในกำหนด', { align: 'left' });
+      doc.moveDown(1.2);
+
+      // signature block (configurable)
+      const sign = tmpl.signerName || '';
+      const title = tmpl.signerTitle || '';
+      doc.text('ลงชื่อ ____________________________', { align: 'right' });
+      if (sign) doc.text(`(${sign})`, { align: 'right' });
+      if (title) doc.text(`${title}`, { align: 'right' });
+    });
+  });
+
+  // Invoice QR PNG (uses stored payload, or generates placeholder if missing)
+  r.get('/invoices/:id/qr.png', authRequired, async (req, res) => {
+    const id = Number(req.params.id);
+    const inv = db.prepare('SELECT id, invoice_no, qr_payload, total FROM invoices WHERE id = ?').get(id);
+    if (!inv) return res.status(404).json({ error: 'not_found' });
+    const payload = inv.qr_payload || `INV:${inv.invoice_no}|AMT:${inv.total}`;
+    const png = await QRCode.toBuffer(payload, { type: 'png', width: 256, margin: 1 });
+    res.setHeader('content-type', 'image/png');
+    res.setHeader('cache-control', 'no-store');
+    res.end(png);
+  });
+
+  // Settings (for invoice template/header/signature)
+  r.get('/settings/:key', authRequired, (req, res) => {
+    const key = req.params.key;
+    const row = db.prepare('SELECT key, value_json, updated_at FROM settings WHERE key = ?').get(key);
+    if (!row) return res.status(404).json({ error: 'not_found' });
+    res.json({ key: row.key, value: JSON.parse(row.value_json), updatedAt: row.updated_at });
+  });
+
+  r.put('/settings/:key', authRequired, (req, res) => {
+    const key = req.params.key;
+    const value = req.body ?? {};
+    const valueJson = JSON.stringify(value);
+    db.prepare(
+      `INSERT INTO settings (key, value_json, updated_at)
+       VALUES (@key, @value_json, datetime('now'))
+       ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json, updated_at = datetime('now')`
+    ).run({ key, value_json: valueJson });
+    res.json({ ok: true });
+  });
+
+  // Reports (CSV/XLSX/PDF)
+  r.get('/reports/customers', authRequired, async (req, res) => {
+    const format = String(req.query.format || 'xlsx').toLowerCase();
+    const zoneId = req.query.zoneId ? Number(req.query.zoneId) : null;
+
+    const rows = db
+      .prepare(
+        `SELECT c.id, c.full_name, c.address, c.status, c.zone_id, c.route_id, c.lat, c.lng,
+                wa.meter_no AS water_meter_no, wa.status AS water_status, wa.is_cutoff,
+                wsa.status AS waste_status, wsa.monthly_fee AS waste_monthly_fee
+         FROM customers c
+         LEFT JOIN water_accounts wa ON wa.customer_id = c.id
+         LEFT JOIN waste_accounts wsa ON wsa.customer_id = c.id
+         WHERE (? IS NULL OR c.zone_id = ?)
+         ORDER BY c.id ASC`
+      )
+      .all(zoneId, zoneId);
+
+    if (format === 'csv') return sendCsv(res, 'customers.csv', rows);
+    if (format === 'pdf') return sendSimplePdf(res, 'customers.pdf', 'รายงานรายละเอียดผู้ใช้น้ำ/ขยะ', rows);
+    return sendXlsx(
+      res,
+      'customers.xlsx',
+      'Customers',
+      [
+        { header: 'ID', key: 'id', width: 8 },
+        { header: 'ชื่อ', key: 'full_name', width: 22 },
+        { header: 'ที่อยู่', key: 'address', width: 40 },
+        { header: 'สถานะ', key: 'status', width: 12 },
+        { header: 'เขต', key: 'zone_id', width: 10 },
+        { header: 'เส้นทาง', key: 'route_id', width: 10 },
+        { header: 'Lat', key: 'lat', width: 12 },
+        { header: 'Lng', key: 'lng', width: 12 },
+        { header: 'เลขมิเตอร์', key: 'water_meter_no', width: 16 },
+        { header: 'สถานะน้ำ', key: 'water_status', width: 12 },
+        { header: 'ตัดมาตร', key: 'is_cutoff', width: 10 },
+        { header: 'สถานะขยะ', key: 'waste_status', width: 12 },
+        { header: 'ค่าขยะ/เดือน', key: 'waste_monthly_fee', width: 14 }
+      ],
+      rows
+    );
+  });
+
+  r.get('/reports/collections', authRequired, async (req, res) => {
+    const format = String(req.query.format || 'xlsx').toLowerCase();
+    const from = String(req.query.from || '0000-01-01');
+    const to = String(req.query.to || '9999-12-31');
+    const rows = db
+      .prepare(
+        `SELECT date(p.paid_at) as paid_date,
+                p.method,
+                COUNT(*) as receipts,
+                SUM(p.amount) as amount
+         FROM payments p
+         WHERE date(p.paid_at) BETWEEN date(?) AND date(?)
+         GROUP BY date(p.paid_at), p.method
+         ORDER BY paid_date ASC, p.method ASC`
+      )
+      .all(from, to);
+    if (format === 'csv') return sendCsv(res, 'collections.csv', rows);
+    if (format === 'pdf') return sendSimplePdf(res, 'collections.pdf', 'รายงานการจัดเก็บ (แยกช่องทาง)', rows);
+    return sendXlsx(
+      res,
+      'collections.xlsx',
+      'Collections',
+      [
+        { header: 'วันที่', key: 'paid_date', width: 14 },
+        { header: 'ช่องทาง', key: 'method', width: 10 },
+        { header: 'จำนวนใบเสร็จ', key: 'receipts', width: 14 },
+        { header: 'ยอดรวม', key: 'amount', width: 14 }
+      ],
+      rows
+    );
+  });
+
+  r.get('/reports/arrears', authRequired, async (req, res) => {
+    const format = String(req.query.format || 'xlsx').toLowerCase();
+    const asOf = String(req.query.asOf || isoDate());
+    const rows = db
+      .prepare(
+        `SELECT i.id, i.invoice_no, i.invoice_type, i.due_date, i.total, i.status,
+                c.full_name, c.address, c.zone_id
+         FROM invoices i
+         JOIN customers c ON c.id = i.customer_id
+         WHERE i.status = 'unpaid' AND date(i.due_date) <= date(?)
+         ORDER BY date(i.due_date) ASC`
+      )
+      .all(asOf);
+    if (format === 'csv') return sendCsv(res, 'arrears.csv', rows);
+    if (format === 'pdf') return sendSimplePdf(res, 'arrears.pdf', 'รายงานลูกหนี้ค้างชำระ', rows);
+    return sendXlsx(
+      res,
+      'arrears.xlsx',
+      'Arrears',
+      [
+        { header: 'ID', key: 'id', width: 8 },
+        { header: 'เลขที่บิล', key: 'invoice_no', width: 18 },
+        { header: 'ประเภท', key: 'invoice_type', width: 10 },
+        { header: 'ครบกำหนด', key: 'due_date', width: 14 },
+        { header: 'ยอด', key: 'total', width: 12 },
+        { header: 'สถานะ', key: 'status', width: 10 },
+        { header: 'ชื่อ', key: 'full_name', width: 22 },
+        { header: 'ที่อยู่', key: 'address', width: 40 },
+        { header: 'เขต', key: 'zone_id', width: 10 }
+      ],
+      rows
+    );
   });
 
   return r;
