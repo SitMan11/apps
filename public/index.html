@@ -44,10 +44,19 @@
         <div class="row" style="margin-top: 12px;">
           <button id="login">Login</button>
           <button id="loadCustomers" class="secondary">โหลดรายชื่อลูกค้า</button>
+          <button id="loadZones" class="secondary">โหลดโซน</button>
         </div>
         <div style="margin-top: 12px;">
           <div class="muted">ผลลัพธ์</div>
           <pre id="out">{}</pre>
+        </div>
+      </div>
+      <div class="card" style="margin-top: 14px;">
+        <h3 style="margin: 0 0 8px 0;">GIS (โครง)</h3>
+        <p class="muted" style="margin-top: 0;">ระบบรองรับเก็บพิกัด (lat/lng) ที่ลูกค้า และสามารถเปิดพิกัดบนแผนที่ได้</p>
+        <div class="row">
+          <input id="latlng" placeholder="lat,lng เช่น 13.7563,100.5018" />
+          <button id="openMap">เปิดแผนที่</button>
         </div>
       </div>
     </main>
@@ -84,6 +93,20 @@
         } catch (e) {
           out({ error: e.json || String(e) });
         }
+      };
+      document.getElementById('loadZones').onclick = async () => {
+        try {
+          out(await api('/zones', 'GET'));
+        } catch (e) {
+          out({ error: e.json || String(e) });
+        }
+      };
+      document.getElementById('openMap').onclick = () => {
+        const v = document.getElementById('latlng').value.trim();
+        if (!v.includes(',')) return;
+        const [lat, lng] = v.split(',').map((s) => s.trim());
+        const url = `https://www.google.com/maps?q=${encodeURIComponent(lat + ',' + lng)}`;
+        window.open(url, '_blank');
       };
     </script>
   </body>

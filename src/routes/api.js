@@ -49,6 +49,202 @@ function createApiRouter({ db }) {
     res.json({ data: rows });
   });
 
+  r.put('/customers/:id', authRequired, (req, res) => {
+    const id = Number(req.params.id);
+    const body = z
+      .object({
+        fullName: z.string().min(1).optional(),
+        address: z.string().min(1).optional(),
+        zoneId: z.number().int().nullable().optional(),
+        routeId: z.number().int().nullable().optional(),
+        lat: z.number().nullable().optional(),
+        lng: z.number().nullable().optional(),
+        notes: z.string().nullable().optional(),
+        status: z.enum(['active', 'cancelled', 'overdue']).optional(),
+        water: z
+          .object({
+            enabled: z.boolean().optional(),
+            meterNo: z.string().min(1).optional(),
+            status: z.enum(['active', 'cancelled', 'overdue']).optional(),
+            isCutoff: z.boolean().optional(),
+          })
+          .optional(),
+        waste: z
+          .object({
+            enabled: z.boolean().optional(),
+            status: z.enum(['active', 'cancelled', 'overdue']).optional(),
+            monthlyFee: z.number().nonnegative().optional(),
+          })
+          .optional(),
+      })
+      .safeParse(req.body);
+    if (!body.success) return res.status(400).json({ error: 'bad_request', details: body.error.flatten() });
+
+    const exists = db.prepare('SELECT id FROM customers WHERE id = ?').get(id);
+    if (!exists) return res.status(404).json({ error: 'not_found' });
+
+    const d = body.data;
+    const tx = db.transaction(() => {
+      if (
+        d.fullName !== undefined ||
+        d.address !== undefined ||
+        d.status !== undefined ||
+        d.zoneId !== undefined ||
+        d.routeId !== undefined ||
+        d.lat !== undefined ||
+        d.lng !== undefined ||
+        d.notes !== undefined
+      ) {
+        db.prepare(
+          `UPDATE customers
+           SET full_name = COALESCE(@full_name, full_name),
+               address   = COALESCE(@address, address),
+               status    = COALESCE(@status, status),
+               zone_id   = COALESCE(@zone_id, zone_id),
+               route_id  = COALESCE(@route_id, route_id),
+               lat       = COALESCE(@lat, lat),
+               lng       = COALESCE(@lng, lng),
+               notes     = COALESCE(@notes, notes),
+               updated_at = datetime('now')
+           WHERE id = @id`
+        ).run({
+          id,
+          full_name: d.fullName ?? null,
+          address: d.address ?? null,
+          status: d.status ?? null,
+          zone_id: d.zoneId ?? null,
+          route_id: d.routeId ?? null,
+          lat: d.lat ?? null,
+          lng: d.lng ?? null,
+          notes: d.notes ?? null,
+        });
+      }
+
+      if (d.water) {
+        const wa = db.prepare('SELECT id FROM water_accounts WHERE customer_id = ?').get(id);
+        const enabled = d.water.enabled;
+        if (enabled === true && !wa) {
+          if (!d.water.meterNo) throw new Error('meterNo_required');
+          db.prepare(
+            `INSERT INTO water_accounts (customer_id, meter_no, status, is_cutoff)
+             VALUES (@customer_id, @meter_no, @status, @is_cutoff)`
+          ).run({
+            customer_id: id,
+            meter_no: d.water.meterNo,
+            status: d.water.status || 'active',
+            is_cutoff: d.water.isCutoff ? 1 : 0,
+          });
+        } else if (enabled === false && wa) {
+          db.prepare('DELETE FROM water_accounts WHERE customer_id = ?').run(id);
+        } else if (wa) {
+          db.prepare(
+            `UPDATE water_accounts
+             SET meter_no = COALESCE(@meter_no, meter_no),
+                 status = COALESCE(@status, status),
+                 is_cutoff = COALESCE(@is_cutoff, is_cutoff),
+                 updated_at = datetime('now')
+             WHERE customer_id = @customer_id`
+          ).run({
+            customer_id: id,
+            meter_no: d.water.meterNo ?? null,
+            status: d.water.status ?? null,
+            is_cutoff: d.water.isCutoff === undefined ? null : d.water.isCutoff ? 1 : 0,
+          });
+        }
+      }
+
+      if (d.waste) {
+        const wsa = db.prepare('SELECT id FROM waste_accounts WHERE customer_id = ?').get(id);
+        const enabled = d.waste.enabled;
+        if (enabled === true && !wsa) {
+          db.prepare(
+            `INSERT INTO waste_accounts (customer_id, status, monthly_fee)
+             VALUES (@customer_id, @status, @monthly_fee)`
+          ).run({
+            customer_id: id,
+            status: d.waste.status || 'active',
+            monthly_fee: d.waste.monthlyFee ?? 0,
+          });
+        } else if (enabled === false && wsa) {
+          db.prepare('DELETE FROM waste_accounts WHERE customer_id = ?').run(id);
+        } else if (wsa) {
+          db.prepare(
+            `UPDATE waste_accounts
+             SET status = COALESCE(@status, status),
+                 monthly_fee = COALESCE(@monthly_fee, monthly_fee),
+                 updated_at = datetime('now')
+             WHERE customer_id = @customer_id`
+          ).run({
+            customer_id: id,
+            status: d.waste.status ?? null,
+            monthly_fee: d.waste.monthlyFee ?? null,
+          });
+        }
+      }
+    });
+
+    try {
+      tx();
+      return res.json({ ok: true });
+    } catch (e) {
+      if (String(e.message || e) === 'meterNo_required') return res.status(400).json({ error: 'meterNo_required' });
+      if (String(e.message || e).includes('UNIQUE')) return res.status(409).json({ error: 'duplicate' });
+      throw e;
+    }
+  });
+
+  // Zones / routes
+  r.get('/zones', authRequired, (req, res) => {
+    const rows = db.prepare('SELECT * FROM zones ORDER BY id DESC').all();
+    res.json({ data: rows });
+  });
+
+  r.post('/zones', authRequired, requireRole(['admin', 'manager']), (req, res) => {
+    const body = z
+      .object({ name: z.string().min(1), description: z.string().optional(), geojson: z.any().optional() })
+      .safeParse(req.body);
+    if (!body.success) return res.status(400).json({ error: 'bad_request', details: body.error.flatten() });
+    const info = db
+      .prepare(`INSERT INTO zones (name, description, geojson) VALUES (@name, @description, @geojson)`)
+      .run({
+        name: body.data.name,
+        description: body.data.description ?? null,
+        geojson: body.data.geojson ? JSON.stringify(body.data.geojson) : null,
+      });
+    res.status(201).json({ id: Number(info.lastInsertRowid) });
+  });
+
+  r.get('/routes', authRequired, (req, res) => {
+    const zoneId = req.query.zoneId ? Number(req.query.zoneId) : null;
+    const rows = db
+      .prepare(
+        `SELECT * FROM routes
+         WHERE (? IS NULL OR zone_id = ?)
+         ORDER BY id DESC`
+      )
+      .all(zoneId, zoneId);
+    res.json({ data: rows });
+  });
+
+  r.post('/routes', authRequired, requireRole(['admin', 'manager']), (req, res) => {
+    const body = z
+      .object({
+        zoneId: z.number().int().nullable().optional(),
+        name: z.string().min(1),
+        description: z.string().optional(),
+      })
+      .safeParse(req.body);
+    if (!body.success) return res.status(400).json({ error: 'bad_request', details: body.error.flatten() });
+    const info = db
+      .prepare(`INSERT INTO routes (zone_id, name, description) VALUES (@zone_id, @name, @description)`)
+      .run({
+        zone_id: body.data.zoneId ?? null,
+        name: body.data.name,
+        description: body.data.description ?? null,
+      });
+    res.status(201).json({ id: Number(info.lastInsertRowid) });
+  });
+
   r.post('/customers', authRequired, (req, res) => {
     const body = z
       .object({
