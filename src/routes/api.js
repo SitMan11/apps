@@ -3,10 +3,12 @@ const bcrypt = require('bcryptjs');
 const { z } = require('zod');
 const QRCode = require('qrcode');
 
-const { signToken, authRequired } = require('../auth');
+const { signToken, authRequired, requireRole } = require('../auth');
 const { isoDate, makeInvoiceNo, makeReceiptNo } = require('../utils');
 const { writePdf, money, drawKeyValue } = require('../printing/pdf');
 const { sendCsv, sendXlsx, sendSimplePdf } = require('../reports/export');
+const { telegramSendMessage } = require('../notifications/telegram');
+const { backupDb } = require('../backup');
 
 function createApiRouter({ db }) {
   const r = express.Router();
@@ -542,6 +544,69 @@ function createApiRouter({ db }) {
       ],
       rows
     );
+  });
+
+  // Telegram notifications (scaffold)
+  r.post('/telegram/test', authRequired, requireRole(['admin', 'manager']), async (req, res) => {
+    const body = z
+      .object({
+        chatId: z.string().optional(),
+        message: z.string().min(1),
+      })
+      .safeParse(req.body);
+    if (!body.success) return res.status(400).json({ error: 'bad_request', details: body.error.flatten() });
+    const out = await telegramSendMessage({ chatId: body.data.chatId, text: body.data.message });
+    res.json(out);
+  });
+
+  r.post('/telegram/subscribe', authRequired, requireRole(['admin', 'manager']), (req, res) => {
+    const body = z
+      .object({
+        chatId: z.string().min(1),
+        type: z.enum(['overdue', 'reading_cycle']),
+        zoneId: z.number().int().nullable().optional(),
+      })
+      .safeParse(req.body);
+    if (!body.success) return res.status(400).json({ error: 'bad_request', details: body.error.flatten() });
+    const d = body.data;
+    db.prepare(
+      `INSERT INTO telegram_subscriptions (chat_id, type, zone_id)
+       VALUES (@chat_id, @type, @zone_id)`
+    ).run({ chat_id: d.chatId, type: d.type, zone_id: d.zoneId ?? null });
+    res.status(201).json({ ok: true });
+  });
+
+  // Manual job: scan overdue invoices and notify subscribers
+  r.post('/jobs/notify-overdue', authRequired, requireRole(['admin', 'manager']), async (req, res) => {
+    const asOf = String(req.body?.asOf || isoDate());
+    const subs = db.prepare(`SELECT chat_id, zone_id FROM telegram_subscriptions WHERE type = 'overdue'`).all();
+    const overdue = db
+      .prepare(
+        `SELECT i.invoice_no, i.due_date, i.total, c.full_name, c.zone_id
+         FROM invoices i
+         JOIN customers c ON c.id = i.customer_id
+         WHERE i.status = 'unpaid' AND date(i.due_date) <= date(?)
+         ORDER BY date(i.due_date) ASC
+         LIMIT 50`
+      )
+      .all(asOf);
+    const text =
+      `แจ้งเตือนลูกหนี้ค้างชำระ (ณ วันที่ ${asOf})\n` +
+      `จำนวน (แสดงไม่เกิน 50): ${overdue.length}\n\n` +
+      overdue.map((x) => `- ${x.invoice_no} | ${x.full_name} | ครบกำหนด ${x.due_date} | ${x.total}`).join('\n');
+
+    const sent = [];
+    for (const s of subs) {
+      const out = await telegramSendMessage({ chatId: s.chat_id, text });
+      sent.push({ chatId: s.chat_id, ok: out.ok, skipped: out.skipped });
+    }
+    res.json({ asOf, subscribers: subs.length, sent });
+  });
+
+  // Backup DB (manual trigger)
+  r.post('/admin/backup', authRequired, requireRole(['admin']), (req, res) => {
+    const out = backupDb();
+    res.json({ ok: true, ...out });
   });
 
   return r;
