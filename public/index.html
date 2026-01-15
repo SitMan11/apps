@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="th">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Smart City - ประปา/ขยะ</title>
+    <style>
+      body { font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 0; background: #0b1220; color: #e6edf3; }
+      header { padding: 16px 20px; border-bottom: 1px solid rgba(255,255,255,0.08); display:flex; gap:12px; align-items:center; }
+      .badge { font-size: 12px; padding: 2px 8px; border:1px solid rgba(255,255,255,0.2); border-radius: 999px; }
+      main { padding: 20px; max-width: 980px; margin: 0 auto; }
+      .card { background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); border-radius: 12px; padding: 16px; }
+      input, button { font: inherit; }
+      input { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.15); background: rgba(0,0,0,0.25); color: #e6edf3; }
+      button { padding: 10px 12px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.15); background: #1f6feb; color: white; cursor: pointer; }
+      button.secondary { background: transparent; }
+      .grid { display:grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      .row { display:flex; gap: 10px; align-items: center; }
+      .muted { color: rgba(230,237,243,0.7); }
+      pre { white-space: pre-wrap; word-break: break-word; background: rgba(0,0,0,0.25); border: 1px solid rgba(255,255,255,0.12); padding: 12px; border-radius: 12px; }
+      @media (max-width: 720px) { .grid { grid-template-columns: 1fr; } }
+    </style>
+  </head>
+  <body>
+    <header>
+      <strong>Smart City</strong>
+      <span class="badge">MVP</span>
+      <span class="muted">ระบบบริหารงานประปา + ค่าขยะ (โครงระบบ)</span>
+    </header>
+    <main>
+      <div class="card">
+        <h3 style="margin: 0 0 8px 0;">เข้าสู่ระบบ</h3>
+        <p class="muted" style="margin-top: 0;">ล็อกอินเพื่อเรียก API เบื้องต้น (สร้าง admin ให้อัตโนมัติเมื่อฐานข้อมูลว่าง)</p>
+        <div class="grid">
+          <div>
+            <label class="muted">Username</label>
+            <input id="username" value="admin" />
+          </div>
+          <div>
+            <label class="muted">Password</label>
+            <input id="password" type="password" value="admin1234" />
+          </div>
+        </div>
+        <div class="row" style="margin-top: 12px;">
+          <button id="login">Login</button>
+          <button id="loadCustomers" class="secondary">โหลดรายชื่อลูกค้า</button>
+        </div>
+        <div style="margin-top: 12px;">
+          <div class="muted">ผลลัพธ์</div>
+          <pre id="out">{}</pre>
+        </div>
+      </div>
+    </main>
+    <script>
+      let token = null;
+      const out = (v) => (document.getElementById('out').textContent = JSON.stringify(v, null, 2));
+      async function api(path, method, body) {
+        const res = await fetch('/api' + path, {
+          method,
+          headers: {
+            'content-type': 'application/json',
+            ...(token ? { authorization: 'Bearer ' + token } : {}),
+          },
+          body: body ? JSON.stringify(body) : undefined,
+        });
+        const json = await res.json().catch(() => ({}));
+        if (!res.ok) throw Object.assign(new Error('api_error'), { status: res.status, json });
+        return json;
+      }
+      document.getElementById('login').onclick = async () => {
+        try {
+          const username = document.getElementById('username').value;
+          const password = document.getElementById('password').value;
+          const r = await api('/auth/login', 'POST', { username, password });
+          token = r.token;
+          out(r);
+        } catch (e) {
+          out({ error: e.json || String(e) });
+        }
+      };
+      document.getElementById('loadCustomers').onclick = async () => {
+        try {
+          out(await api('/customers', 'GET'));
+        } catch (e) {
+          out({ error: e.json || String(e) });
+        }
+      };
+    </script>
+  </body>
+</html>
+
