@@ -4,8 +4,44 @@
    <head>
 <meta name="viewport" content="width=device-width, initial-scale=1">
       <base target="_top">
+      <title>Smart City Waterworks</title>
+      <style>
+         :root { --bar-h: 52px; }
+         body { margin: 0; font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif; }
+         .topbar {
+            position: fixed;
+            top: 0; left: 0; right: 0;
+            height: var(--bar-h);
+            display: flex;
+            align-items: center;
+            gap: 12px;
+            padding: 0 12px;
+            background: #0b1220;
+            color: #fff;
+            z-index: 10;
+            box-sizing: border-box;
+         }
+         .topbar a { color: #b7d5ff; text-decoration: none; }
+         .topbar a:hover { text-decoration: underline; }
+         .topbar .spacer { flex: 1; }
+         .iframe {
+            position: absolute;
+            top: var(--bar-h); left: 0;
+            width: 100%;
+            height: calc(100vh - var(--bar-h));
+            border: 0;
+         }
+      </style>
    </head>
    <body>
-      <iframe style="position: absolute;top: 0;left: 0;width: 100%;height: 100%;border: 0;" src="https://script.google.com/macros/s/AKfycbzN44sTjgqFZ2rXTKJdKOPe9evwDvBdWEoEb8hc5JuqNi4LxJ0YKk1D-BvNn4Q6p99z/exec"></iframe>
+      <div class="topbar">
+         <strong>Smart City Waterworks</strong>
+         <span class="spacer"></span>
+         <a href="./README.md">README</a>
+         <a href="./docs/PRD.md">PRD</a>
+         <a href="./docs/data-model.md">Data Model</a>
+      </div>
+      <!-- Existing system (Google Apps Script) embedded below -->
+      <iframe class="iframe" src="https://script.google.com/macros/s/AKfycbzN44sTjgqFZ2rXTKJdKOPe9evwDvBdWEoEb8hc5JuqNi4LxJ0YKk1D-BvNn4Q6p99z/exec"></iframe>
    </body>
 </html>
