@@ -1,11 +1,257 @@
 <!DOCTYPE html>
+<html lang="th">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>ระบบบริหารงานประปาและจดหน่วยน้ำออนไลน์</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --text: #0f172a;
+        --muted: #475569;
+        --bg: #f8fafc;
+        --card: #ffffff;
+        --accent: #0ea5e9;
+        --border: #e2e8f0;
+      }
 
-<html>
-   <head>
-<meta name="viewport" content="width=device-width, initial-scale=1">
-      <base target="_top">
-   </head>
-   <body>
-      <iframe style="position: absolute;top: 0;left: 0;width: 100%;height: 100%;border: 0;" src="https://script.google.com/macros/s/AKfycbzN44sTjgqFZ2rXTKJdKOPe9evwDvBdWEoEb8hc5JuqNi4LxJ0YKk1D-BvNn4Q6p99z/exec"></iframe>
-   </body>
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+        color: var(--text);
+        background: var(--bg);
+        line-height: 1.6;
+      }
+
+      header {
+        background: linear-gradient(120deg, #0ea5e9, #38bdf8);
+        color: #fff;
+        padding: 56px 20px 48px;
+      }
+
+      .container {
+        max-width: 1080px;
+        margin: 0 auto;
+        padding: 0 20px;
+      }
+
+      h1 {
+        font-size: 2.1rem;
+        margin: 0 0 12px;
+      }
+
+      h2 {
+        font-size: 1.4rem;
+        margin: 0 0 12px;
+      }
+
+      p {
+        margin: 0 0 12px;
+        color: var(--muted);
+      }
+
+      .hero-summary {
+        max-width: 720px;
+        font-size: 1.05rem;
+      }
+
+      main {
+        padding: 32px 0 64px;
+      }
+
+      section {
+        margin-bottom: 28px;
+      }
+
+      .grid {
+        display: grid;
+        gap: 20px;
+        grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+      }
+
+      .card {
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        padding: 18px;
+        box-shadow: 0 10px 24px rgba(15, 23, 42, 0.06);
+      }
+
+      ul {
+        margin: 0;
+        padding-left: 18px;
+        color: var(--muted);
+      }
+
+      .tag {
+        display: inline-block;
+        padding: 4px 10px;
+        border-radius: 999px;
+        background: rgba(14, 165, 233, 0.1);
+        color: var(--accent);
+        font-size: 0.85rem;
+        margin-right: 8px;
+      }
+
+      footer {
+        padding: 24px 20px 40px;
+        text-align: center;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <header>
+      <div class="container">
+        <span class="tag">Smart City</span>
+        <span class="tag">ระบบประปาชุมชน</span>
+        <h1>ระบบบริหารงานประปาและจดหน่วยน้ำออนไลน์</h1>
+        <p class="hero-summary">
+          โซลูชันสำหรับชุมชนที่ต้องการบริหารงานประปาแบบครบวงจร ตั้งแต่จัดเก็บข้อมูลผู้ใช้น้ำ
+          จดหน่วย ออกใบแจ้งหนี้ รับชำระเงิน ไปจนถึงรายงานและระบบแผนที่ เพื่อยกระดับคุณภาพบริการ
+          และลดภาระงานของเจ้าหน้าที่
+        </p>
+      </div>
+    </header>
+
+    <main>
+      <div class="container">
+        <section>
+          <h2>ขอบเขตงานหลักของระบบ</h2>
+          <div class="grid">
+            <div class="card">
+              <h3>ข้อมูลผู้ใช้น้ำ</h3>
+              <ul>
+                <li>จัดเก็บข้อมูล: ชื่อ, ที่อยู่, หมายเลขมิเตอร์</li>
+                <li>สถานะ: ปกติ, ยกเลิก, ค้างชำระ</li>
+              </ul>
+            </div>
+            <div class="card">
+              <h3>จดหน่วยน้ำ</h3>
+              <ul>
+                <li>บันทึกเลขมิเตอร์, วันที่จด, ชื่อพนักงาน</li>
+                <li>ติดตามความคืบหน้าแบบเรียลไทม์</li>
+              </ul>
+            </div>
+            <div class="card">
+              <h3>ใบแจ้งหนี้และการชำระเงิน</h3>
+              <ul>
+                <li>คำนวณค่าน้ำ, VAT, ส่วนลด</li>
+                <li>พิมพ์ใบแจ้งหนี้พร้อม QR Code</li>
+                <li>รองรับ QR Code, เงินสด, โอนเงิน</li>
+                <li>พิมพ์ใบเสร็จอัตโนมัติ</li>
+              </ul>
+            </div>
+            <div class="card">
+              <h3>การเงินและธนาคาร</h3>
+              <ul>
+                <li>รองรับการรับชำระผ่านกรุงไทยคอร์เปอเรท</li>
+                <li>ใช้ QR Code ตามเงื่อนไขธนาคาร</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2>การจัดการเส้นทางและโซน</h2>
+          <div class="grid">
+            <div class="card">
+              <h3>แบ่งโซนพื้นที่</h3>
+              <p>จัดกลุ่มผู้ใช้น้ำตามพื้นที่ภูมิศาสตร์เพื่อวางแผนการจดหน่วยอย่างมีประสิทธิภาพ</p>
+            </div>
+            <div class="card">
+              <h3>กำหนดเส้นทาง</h3>
+              <p>สร้างเส้นทางจดหน่วยที่เหมาะสม ลดเวลาการทำงาน และบริหารกำลังคนได้ดีขึ้น</p>
+            </div>
+            <div class="card">
+              <h3>ติดตามความคืบหน้า</h3>
+              <p>ดูสถานะการจดหน่วยแต่ละเส้นทางแบบเรียลไทม์ พร้อมจุดค้างชำระ</p>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2>ระบบแผนที่และการวิเคราะห์เชิงพื้นที่</h2>
+          <div class="card">
+            <ul>
+              <li>จัดการเส้นทางจดหน่วยและโซนบนแผนที่</li>
+              <li>ติดตามผู้ค้างชำระตามตำแหน่งพื้นที่</li>
+              <li>วิเคราะห์การใช้น้ำเชิงพื้นที่เพื่อวางแผนโครงสร้างพื้นฐาน</li>
+            </ul>
+          </div>
+        </section>
+
+        <section>
+          <h2>การแจ้งเตือนและสื่อสาร</h2>
+          <div class="grid">
+            <div class="card">
+              <h3>แจ้งเตือนผ่าน Telegram</h3>
+              <ul>
+                <li>แจ้งเตือนการค้างชำระ</li>
+                <li>แจ้งเตือนรอบจดหน่วยน้ำ</li>
+              </ul>
+            </div>
+            <div class="card">
+              <h3>รายงานสำคัญ</h3>
+              <ul>
+                <li>รายงานการใช้น้ำรายเดือน/รายปี</li>
+                <li>รายงาน ป.17, ป.31, ป.32, ป.41/1</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2>การจัดการองค์กรและความปลอดภัย</h2>
+          <div class="grid">
+            <div class="card">
+              <h3>ผู้ใช้งานและสิทธิ์</h3>
+              <ul>
+                <li>จัดการพนักงานและกำหนดสิทธิ์การเข้าถึง</li>
+                <li>บันทึก Log การใช้งานระบบ</li>
+                <li>กำหนดผู้ใช้งานได้ไม่จำกัด</li>
+              </ul>
+            </div>
+            <div class="card">
+              <h3>ความปลอดภัยและสำรองข้อมูล</h3>
+              <ul>
+                <li>ระบบรหัสผ่านเพื่อความปลอดภัย</li>
+                <li>สำรองข้อมูลอัตโนมัติและคืนค่าข้อมูล</li>
+              </ul>
+            </div>
+            <div class="card">
+              <h3>การใช้งานผ่านเว็บไซต์</h3>
+              <ul>
+                <li>รองรับการใช้งานผ่านเว็บทุกอุปกรณ์</li>
+                <li>อบรมผู้ใช้และคู่มือการใช้งาน</li>
+              </ul>
+            </div>
+          </div>
+        </section>
+
+        <section>
+          <h2>ขั้นตอนการทำงานที่แนะนำ</h2>
+          <div class="card">
+            <ol>
+              <li>นำเข้าข้อมูลผู้ใช้น้ำและจัดกลุ่มโซนพื้นที่</li>
+              <li>กำหนดเส้นทางและมอบหมายพนักงานจดหน่วย</li>
+              <li>บันทึกหน่วยน้ำและตรวจสอบความถูกต้อง</li>
+              <li>ออกใบแจ้งหนี้และส่ง QR Code ให้ผู้ใช้น้ำ</li>
+              <li>รับชำระเงินและออกใบเสร็จ</li>
+              <li>ติดตามค้างชำระและสื่อสารผ่าน Telegram</li>
+              <li>สรุปรายงานและวิเคราะห์เชิงพื้นที่</li>
+            </ol>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <footer>
+      ระบบบริหารงานประปาและจดหน่วยน้ำออนไลน์ สำหรับชุมชนและหน่วยงานท้องถิ่น
+    </footer>
+  </body>
 </html>
